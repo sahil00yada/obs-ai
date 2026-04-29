@@ -9,10 +9,6 @@ ECR_REPO_URI=$(aws ssm get-parameter --name /obs/ecr-repo-uri --query Parameter.
 
 export ECR_IMAGE="${ECR_REPO_URI}:${IMAGE_TAG}"
 
-# Log in to ECR
-aws ecr get-login-password --region us-east-1 | \
-  docker login --username AWS --password-stdin "$ECR_REPO_URI"
-
 # Pull the new API image
 docker pull "$ECR_IMAGE"
 
