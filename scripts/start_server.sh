@@ -14,6 +14,7 @@ docker pull "$ECR_IMAGE"
 
 # Run DB migrations
 docker run --rm \
+  --network host \
   --env-file /home/ec2-user/obs.env \
   "$ECR_IMAGE" \
   alembic upgrade head
