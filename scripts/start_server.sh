@@ -13,7 +13,7 @@ export ECR_IMAGE="${ECR_REPO_URI}:${IMAGE_TAG}"
 aws ecr get-login-password --region us-east-1 | \
   docker login --username AWS --password-stdin "$ECR_REPO_URI"
 
-# Pull the new image
+# Pull the new API image
 docker pull "$ECR_IMAGE"
 
 # Run DB migrations
@@ -22,5 +22,5 @@ docker run --rm \
   "$ECR_IMAGE" \
   alembic upgrade head
 
-# Start services
+# Start all services (nginx, api, redis)
 docker compose -f docker-compose.prod.yml up -d

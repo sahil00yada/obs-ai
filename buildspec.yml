@@ -7,15 +7,23 @@ env:
     ECR_REPO_URI: /obs/ecr-repo-uri
 
 phases:
+  install:
+    runtime-versions:
+      nodejs: 20
+    commands:
+      - cd frontend && npm ci && cd ..
+
   pre_build:
     commands:
-      - echo Logging in to Amazon ECR...
+      - echo Building frontend...
+      - cd frontend && npm run build && cd ..
+      - echo Logging in to ECR...
       - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $ECR_REPO_URI
       - IMAGE_TAG=$(echo $CODEBUILD_RESOLVED_SOURCE_VERSION | cut -c1-8)
 
   build:
     commands:
-      - echo Building Docker image...
+      - echo Building API Docker image...
       - docker build -t $ECR_REPO_URI:$IMAGE_TAG -t $ECR_REPO_URI:latest ./api
 
   post_build:
@@ -23,12 +31,13 @@ phases:
       - echo Pushing image to ECR...
       - docker push $ECR_REPO_URI:$IMAGE_TAG
       - docker push $ECR_REPO_URI:latest
-      - echo Writing imageTag for CodeDeploy...
       - echo $IMAGE_TAG > image_tag.txt
 
 artifacts:
   files:
     - appspec.yml
     - docker-compose.prod.yml
+    - nginx.conf
     - scripts/**/*
     - image_tag.txt
+    - frontend/dist/**/*
