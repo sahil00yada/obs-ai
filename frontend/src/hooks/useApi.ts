@@ -48,7 +48,7 @@ export function useDashboard(verticalId?: string) {
   if (verticalId) qs.set('vertical_id', verticalId);
   return useQuery<DashboardData>({
     queryKey: ['dashboard', verticalId],
-    queryFn: () => apiFetch(`/api/dashboard?${qs}`),
+    queryFn: () => apiFetch(`/v1/dashboard?${qs}`),
     refetchInterval: 15_000,
     enabled: !!verticalId,
   });
