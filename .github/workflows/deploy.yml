@@ -1,0 +1,59 @@
+name: Deploy to EC2
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+
+      - name: Log in to ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push API image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t $ECR_REGISTRY/obs-api:$IMAGE_TAG -t $ECR_REGISTRY/obs-api:latest ./api
+          docker push $ECR_REGISTRY/obs-api:$IMAGE_TAG
+          docker push $ECR_REGISTRY/obs-api:latest
+          echo $IMAGE_TAG > image_tag.txt
+
+      - name: Build frontend
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+
+      - name: Create deployment artifact
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          echo $IMAGE_TAG > image_tag.txt
+          zip -r deploy.zip appspec.yml docker-compose.prod.yml nginx.conf scripts/ image_tag.txt frontend/dist/
+
+      - name: Upload artifact to S3
+        run: |
+          aws s3 cp deploy.zip s3://obs-codedeploy-artifacts/deploy.zip
+
+      - name: Deploy via CodeDeploy
+        run: |
+          aws deploy create-deployment \
+            --application-name obs-app \
+            --deployment-group-name obs-deploy-group \
+            --s3-location bucket=obs-codedeploy-artifacts,key=deploy.zip,bundleType=zip \
+            --region ap-south-1
