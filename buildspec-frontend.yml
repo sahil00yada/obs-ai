@@ -1,0 +1,29 @@
+version: 0.2
+
+env:
+  parameter-store:
+    S3_BUCKET: /obs/frontend-s3-bucket
+    CLOUDFRONT_DIST_ID: /obs/cloudfront-dist-id
+
+phases:
+  install:
+    runtime-versions:
+      nodejs: 20
+    commands:
+      - cd frontend && npm ci
+
+  build:
+    commands:
+      - npm run build
+
+  post_build:
+    commands:
+      - echo Syncing to S3...
+      - aws s3 sync dist/ s3://$S3_BUCKET --delete
+      - echo Invalidating CloudFront cache...
+      - aws cloudfront create-invalidation --distribution-id $CLOUDFRONT_DIST_ID --paths "/*"
+
+artifacts:
+  files:
+    - frontend/dist/**/*
+  base-directory: frontend

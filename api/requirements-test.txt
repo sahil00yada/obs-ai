@@ -1,0 +1,16 @@
+-r requirements.txt
+
+# Test framework
+pytest==8.3.4
+pytest-asyncio==0.24.0
+pytest-cov==6.0.0
+pytest-mock==3.14.0
+
+# Async HTTP client for FastAPI testing
+httpx==0.28.0
+
+# Fake Redis for unit tests
+fakeredis[aioredis]==2.26.2
+
+# Test DB utilities
+aiosqlite==0.20.0

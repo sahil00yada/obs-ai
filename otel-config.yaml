@@ -1,0 +1,35 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 5s
+
+exporters:
+  otlp_http:
+    traces_endpoint: http://host.docker.internal:8000/ingest
+    metrics_endpoint: http://host.docker.internal:8000/ingest
+    logs_endpoint: http://host.docker.internal:8000/ingest
+    encoding: json
+    headers:
+      Authorization: "Bearer ${env:OBS_INGEST_TOKEN}"
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp_http]
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp_http]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp_http]

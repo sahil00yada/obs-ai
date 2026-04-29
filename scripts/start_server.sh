@@ -1,0 +1,26 @@
+#!/bin/bash
+set -e
+
+cd /home/ec2-user/obs-platform
+
+# Read the image tag written by CodeBuild
+IMAGE_TAG=$(cat image_tag.txt)
+ECR_REPO_URI=$(aws ssm get-parameter --name /obs/ecr-repo-uri --query Parameter.Value --output text)
+
+export ECR_IMAGE="${ECR_REPO_URI}:${IMAGE_TAG}"
+
+# Log in to ECR
+aws ecr get-login-password --region us-east-1 | \
+  docker login --username AWS --password-stdin "$ECR_REPO_URI"
+
+# Pull the new image
+docker pull "$ECR_IMAGE"
+
+# Run DB migrations
+docker run --rm \
+  --env-file /home/ec2-user/obs.env \
+  "$ECR_IMAGE" \
+  alembic upgrade head
+
+# Start services
+docker compose -f docker-compose.prod.yml up -d

@@ -1,0 +1,18 @@
+# Python
+api/.venv/
+api/__pycache__/
+api/**/__pycache__/
+api/*.pyc
+api/.env
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# Secrets
+obs.env
+*.env
+!obs.env.example
+
+# OS
+.DS_Store

@@ -1,0 +1,39 @@
+# Web framework
+fastapi==0.115.5
+uvicorn[standard]==0.32.1
+
+# Database
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+alembic==1.14.0
+pgvector==0.3.6
+
+# Validation & settings
+pydantic==2.10.2
+pydantic-settings==2.6.1
+email-validator==2.2.0
+
+# Auth
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+python-multipart==0.0.17
+
+# AI / LLM
+anthropic==0.40.0
+openai==1.57.2
+
+# HTTP client
+httpx==0.28.0
+
+# Redis
+redis[asyncio]==5.2.1
+
+# Scheduling
+apscheduler==3.10.4
+
+# Encryption
+cryptography==44.0.0
+
+# Utilities
+python-dotenv==1.0.1
+numpy==2.2.0
