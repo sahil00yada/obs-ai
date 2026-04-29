@@ -151,6 +151,8 @@ export default function SetupGuidePage() {
   const [openStep, setOpenStep] = useState(1);
   function toggleStep(n: number) { setOpenStep(s => (s === n ? 0 : n)); }
 
+  const apiUrl = window.location.origin;
+
   const collectorYaml = `receivers:
   otlp:
     protocols:
@@ -165,11 +167,9 @@ processors:
 
 exporters:
   otlp_http:
-    # host.docker.internal resolves to your Mac from inside Docker
-    # Use localhost only if running the collector outside Docker
-    traces_endpoint: http://host.docker.internal:8000/ingest
-    metrics_endpoint: http://host.docker.internal:8000/ingest
-    logs_endpoint: http://host.docker.internal:8000/ingest
+    traces_endpoint: ${apiUrl}/ingest
+    metrics_endpoint: ${apiUrl}/ingest
+    logs_endpoint: ${apiUrl}/ingest
     encoding: json
     headers:
       Authorization: "Bearer YOUR_ORG_TOKEN"
@@ -576,7 +576,7 @@ services:
         <p className="font-medium text-foreground mb-1">Having trouble?</p>
         <ul className="space-y-1 text-xs list-disc list-inside">
           <li>Ensure <code className="bg-muted px-1 rounded">service.namespace</code> matches your vertical name <strong>exactly</strong> (case-sensitive)</li>
-          <li>Verify the collector can reach <code className="bg-muted px-1 rounded">http://localhost:8000</code></li>
+          <li>Verify the collector can reach <code className="bg-muted px-1 rounded">{apiUrl}/ingest</code></li>
           <li>Check the Notifications bell — namespace mismatches and missing fields generate alerts</li>
           <li>Pending requests expire after 24h — data is buffered until then</li>
         </ul>

@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     smtp_password: str = "nxba ieos ixmq srtu"
     smtp_from: str = "sahil0000mac@gmail.com"
 
-    app_base_url: str = "http://localhost:5173"
+    app_base_url: str = "http://localhost:5173"  # override in prod: https://your-domain.com
 
     # SMS (Twilio) — optional
     twilio_account_sid: str = ""
