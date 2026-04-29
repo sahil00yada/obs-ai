@@ -17,6 +17,7 @@ class PendingInvite(Base):
     phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(20), nullable=False, default="MEMBER")
+    vertical_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), ForeignKey("verticals.id", ondelete="SET NULL"), nullable=True)
     invite_token: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     email_otp_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     phone_otp_hash: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

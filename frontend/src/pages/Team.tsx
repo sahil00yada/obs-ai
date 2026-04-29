@@ -38,7 +38,7 @@ const ROLE_COLORS: Record<string, string> = {
   VIEWER: 'bg-muted text-muted-foreground',
 };
 
-function InviteUserDialog() {
+function InviteUserDialog({ verticalId }: { verticalId: string }) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<'form' | 'sent'>('form');
   const [email, setEmail] = useState('');
@@ -55,7 +55,7 @@ function InviteUserDialog() {
 
   async function handleInvite() {
     try {
-      const data = await invite.mutateAsync({ email, name, role, phone: phone || undefined });
+      const data = await invite.mutateAsync({ email, name, role, phone: phone || undefined, vertical_id: verticalId });
       setResult(data);
       setStep('sent');
     } catch (e: any) {
@@ -303,7 +303,7 @@ export default function TeamPage() {
         </div>
         {canManage && (
           <div className="flex items-center gap-2">
-            <InviteUserDialog />
+            <InviteUserDialog verticalId={activeVertical.id} />
             <AddMemberDialog verticalId={activeVertical.id} />
           </div>
         )}

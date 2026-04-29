@@ -509,7 +509,7 @@ export interface InviteUserResult {
 export function useInviteUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { email: string; name: string; role: string; phone?: string }) =>
+    mutationFn: (body: { email: string; name: string; role: string; phone?: string; vertical_id?: string }) =>
       apiFetch<InviteUserResult>('/v1/org/invite', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

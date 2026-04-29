@@ -17,6 +17,7 @@ from app.database import get_db
 from app.middleware.auth import get_current_user
 from app.models.invite import PendingInvite
 from app.models.org import Organization, OrgQuota, Plan, User, UserRole
+from app.models.service import VerticalMember, VerticalMemberRole
 from app.api.services import _require_role, _ADMIN_ROLES
 from app.services.messaging import send_email, send_sms, invite_email_html
 
@@ -40,6 +41,7 @@ class InviteBody(BaseModel):
     phone: Optional[str] = None
     name: str
     role: UserRole = UserRole.MEMBER
+    vertical_id: Optional[uuid.UUID] = None
 
 
 class InviteOut(BaseModel):
@@ -100,6 +102,7 @@ async def invite_user(
         phone=body.phone,
         name=body.name,
         role=body.role.value,
+        vertical_id=body.vertical_id,
         invite_token=invite_token,
         email_otp_hash=_hash_otp(email_otp),
         phone_otp_hash=_hash_otp(phone_otp) if phone_otp else None,
@@ -177,6 +180,16 @@ async def verify_and_accept_invite(
         role=UserRole(invite.role),
     )
     db.add(new_user)
+    await db.flush()  # get new_user.id
+
+    if invite.vertical_id:
+        db.add(VerticalMember(
+            vertical_id=invite.vertical_id,
+            user_id=new_user.id,
+            role=VerticalMemberRole.MEMBER,
+            assigned_by=invite.created_by,
+        ))
+
     await db.delete(invite)
     await db.commit()
 
