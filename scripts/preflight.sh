@@ -145,7 +145,39 @@ else
   warn "could not detect ECR region in start_server.sh"
 fi
 
-# ── 7. Python unit tests ──────────────────────────────────────────────────────
+# ── 7. EC2 disk space (via SSM or skip if not available) ─────────────────────
+echo ""
+echo "[ EC2 Disk Space ]"
+EC2_INSTANCE_ID=$(aws ec2 describe-instances \
+  --filters "Name=instance-state-name,Values=running" \
+  --query "Reservations[0].Instances[0].InstanceId" \
+  --output text 2>/dev/null || echo "")
+if [ -n "$EC2_INSTANCE_ID" ] && [ "$EC2_INSTANCE_ID" != "None" ]; then
+  DISK_OUTPUT=$(aws ssm send-command \
+    --instance-ids "$EC2_INSTANCE_ID" \
+    --document-name "AWS-RunShellScript" \
+    --parameters 'commands=["df -h / | tail -1 | awk \"{print \\$5}\""]' \
+    --query "Command.CommandId" --output text 2>/dev/null || echo "")
+  if [ -n "$DISK_OUTPUT" ]; then
+    sleep 3
+    DISK_USE=$(aws ssm get-command-invocation \
+      --command-id "$DISK_OUTPUT" --instance-id "$EC2_INSTANCE_ID" \
+      --query "StandardOutputContent" --output text 2>/dev/null | tr -d '%\n')
+    if [ -n "$DISK_USE" ] && [ "$DISK_USE" -ge 80 ] 2>/dev/null; then
+      fail "EC2 disk usage is ${DISK_USE}% — docker system prune -af on EC2 before deploying"
+    elif [ -n "$DISK_USE" ]; then
+      pass "EC2 disk usage: ${DISK_USE}%"
+    else
+      warn "could not read disk usage from SSM response"
+    fi
+  else
+    warn "SSM command failed — check IAM permissions or skip"
+  fi
+else
+  warn "could not detect EC2 instance — skipping disk check (run 'df -h /' on EC2 manually)"
+fi
+
+# ── 8. Python unit tests ──────────────────────────────────────────────────────
 echo ""
 echo "[ Python Unit Tests ]"
 if command -v python3 &>/dev/null && [ -d "$REPO_ROOT/api" ]; then

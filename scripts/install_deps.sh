@@ -10,8 +10,8 @@ if ! command -v docker &> /dev/null; then
   usermod -aG docker ec2-user
 fi
 
-# Prune unused Docker images to free disk space before each deploy
-docker image prune -af --filter "until=24h" 2>/dev/null || true
+# Aggressively free disk space before each deploy
+docker system prune -af 2>/dev/null || true   # removes all unused images, containers, networks, build cache
 
 # Install docker-compose v2 plugin if not present
 if ! docker compose version &> /dev/null; then
