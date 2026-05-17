@@ -117,50 +117,73 @@ step "3" "Malformed /ingest payloads — 422 error spans on obs-api"
 fire "Sending 40 malformed OTLP payloads..."
 INGEST_TOKEN=""
 if [ -f /home/ec2-user/obs.env ]; then
-  INGEST_TOKEN=$(grep "^OBS_INGEST_TOKEN=" /home/ec2-user/obs.env | cut -d= -f2-)
+  INGEST_TOKEN=$(awk -F= '/^OBS_INGEST_TOKEN=/{print $2}' /home/ec2-user/obs.env)
 fi
 
-AUTH_HEADER=""
-[ -n "$INGEST_TOKEN" ] && AUTH_HEADER="-H 'Authorization: Bearer $INGEST_TOKEN'"
+# Run HTTP phases inside the obs-api container where curl/python are available
+docker exec "$API_CONTAINER" python3 - <<PYEOF
+import urllib.request, urllib.error, json, threading, time
 
-for i in $(seq 1 40); do
-  # Vary the malformed payloads so the RCA sees multiple distinct error types
-  case $((i % 5)) in
-    0) PAYLOAD='{"resourceSpans": "not-an-array"}' ;;
-    1) PAYLOAD='{"resourceSpans": [{"resource": null, "scopeSpans": []}]}' ;;
-    2) PAYLOAD='not valid json at all %%%' ;;
-    3) PAYLOAD='{"resourceSpans": [{"resource": {"attributes": []}, "scopeSpans": [{"spans": [{"traceId": "bad", "spanId": "bad", "name": "", "startTimeUnixNano": "0", "endTimeUnixNano": "0", "status": {"code": 2}}]}]}]}' ;;
-    4) PAYLOAD='{}' ;;
-  esac
-  curl -s -o /dev/null -X POST "$API_URL/ingest" \
-    -H "Content-Type: application/json" \
-    ${INGEST_TOKEN:+-H "Authorization: Bearer $INGEST_TOKEN"} \
-    -d "$PAYLOAD" &
-done
-wait
+API = "http://localhost:8000"
+TOKEN = """$INGEST_TOKEN"""
+
+def post(path, body, headers={}):
+    try:
+        data = body.encode() if isinstance(body, str) else body
+        req = urllib.request.Request(f"{API}{path}", data=data, method="POST")
+        req.add_header("Content-Type", "application/json")
+        if TOKEN:
+            req.add_header("Authorization", f"Bearer {TOKEN}")
+        for k, v in headers.items():
+            req.add_header(k, v)
+        urllib.request.urlopen(req, timeout=5)
+    except Exception:
+        pass
+
+payloads = [
+    '{"resourceSpans": "not-an-array"}',
+    '{"resourceSpans": [{"resource": null, "scopeSpans": []}]}',
+    'not valid json at all %%%',
+    '{"resourceSpans": [{"resource": {"attributes": []}, "scopeSpans": [{"spans": [{"traceId": "bad", "spanId": "bad", "name": "", "startTimeUnixNano": "0", "endTimeUnixNano": "0", "status": {"code": 2}}]}]}]}',
+    '{}',
+]
+
+threads = [threading.Thread(target=post, args=("/ingest", payloads[i % 5])) for i in range(40)]
+for t in threads: t.start()
+for t in threads: t.join()
+print("  40 malformed ingest requests complete")
+PYEOF
 pass "40 malformed ingest requests sent"
 
 # ── Phase 4: Auth error flood ─────────────────────────────────────────────────
 step "4" "Auth error flood — 401s across multiple routes"
 fire "Sending 60 requests with invalid/expired tokens..."
-BAD_TOKEN="Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJjaGFvcyJ9.invalid_signature"
-ROUTES=(
-  "GET /v1/services"
-  "GET /v1/incidents"
-  "GET /v1/verticals"
-  "GET /api/stats"
-  "GET /v1/incidents/00000000-0000-0000-0000-000000000001"
-)
-for i in $(seq 1 60); do
-  ROUTE="${ROUTES[$((i % ${#ROUTES[@]}))]}"
-  METHOD=$(echo "$ROUTE" | cut -d' ' -f1)
-  PATH=$(echo "$ROUTE" | cut -d' ' -f2)
-  curl -s -o /dev/null -X "$METHOD" "$API_URL$PATH" \
-    -H "Authorization: $BAD_TOKEN" &
-  # Stagger slightly to avoid overwhelming the connection pool
-  [ $((i % 10)) -eq 0 ] && wait
-done
-wait
+docker exec "$API_CONTAINER" python3 - <<'PYEOF'
+import urllib.request, urllib.error, threading
+
+API = "http://localhost:8000"
+BAD_TOKEN = "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJjaGFvcyJ9.invalid_signature"
+ROUTES = [
+    ("GET",  "/v1/services"),
+    ("GET",  "/v1/incidents"),
+    ("GET",  "/v1/verticals"),
+    ("GET",  "/api/stats"),
+    ("GET",  "/v1/incidents/00000000-0000-0000-0000-000000000001"),
+]
+
+def hit(method, path):
+    try:
+        req = urllib.request.Request(f"{API}{path}", method=method)
+        req.add_header("Authorization", BAD_TOKEN)
+        urllib.request.urlopen(req, timeout=5)
+    except Exception:
+        pass
+
+threads = [threading.Thread(target=hit, args=(ROUTES[i % len(ROUTES)][0], ROUTES[i % len(ROUTES)][1])) for i in range(60)]
+for t in threads: t.start()
+for t in threads: t.join()
+print("  60 bad-auth requests complete")
+PYEOF
 pass "Auth flood complete"
 
 # ── Phase 5: Redis flooding ───────────────────────────────────────────────────
@@ -205,15 +228,42 @@ pass "Structured error/warning logs injected"
 
 # ── Phase 7: Concurrent spike — push error rate above Z-score threshold ────────
 step "7" "Final error rate spike — concurrent requests to push Z-score > 2.0"
-fire "Launching 80 concurrent requests designed to error..."
-for i in $(seq 1 80); do
-  # These will 422 (unprocessable) or 500 — counted as error spans
-  curl -s -o /dev/null -X POST "$API_URL/ingest" \
-    -H "Content-Type: application/json" \
-    -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"obs-chaos-'"$i"'"}}]},"scopeSpans":[{"spans":[{"traceId":"'"$(cat /proc/sys/kernel/random/uuid | tr -d - | head -c 32)"'","spanId":"'"$(cat /proc/sys/kernel/random/uuid | tr -d - | head -c 16)"'","name":"chaos.error.'"$i"'","startTimeUnixNano":"1000000000","endTimeUnixNano":"2000000000","status":{"code":2,"message":"deliberate chaos error '"$i"'"}}]}]}]}' \
-    ${INGEST_TOKEN:+-H "Authorization: Bearer $INGEST_TOKEN"} &
-done
-wait
+fire "Launching 80 concurrent error spans via ingest..."
+docker exec "$API_CONTAINER" python3 - <<PYEOF
+import urllib.request, urllib.error, threading, uuid, json
+
+API = "http://localhost:8000"
+TOKEN = """$INGEST_TOKEN"""
+
+def send_error_span(i):
+    trace_id = uuid.uuid4().hex + uuid.uuid4().hex[:0]  # 32 hex chars
+    span_id  = uuid.uuid4().hex[:16]
+    payload  = json.dumps({"resourceSpans": [{"resource": {"attributes": [
+        {"key": "service.name", "value": {"stringValue": "obs-api"}},
+        {"key": "service.namespace", "value": {"stringValue": "platform"}},
+        {"key": "service.sensitivity", "value": {"stringValue": "MEDIUM"}},
+    ]}, "scopeSpans": [{"spans": [{
+        "traceId": trace_id, "spanId": span_id,
+        "name": f"chaos.error.{i}",
+        "startTimeUnixNano": "1000000000000",
+        "endTimeUnixNano":   "2000000000000",
+        "status": {"code": 2, "message": f"deliberate chaos error {i}"},
+        "attributes": [{"key": "http.route", "value": {"stringValue": f"/chaos/{i}"}}],
+    }]}]}]})
+    try:
+        req = urllib.request.Request(f"{API}/ingest", data=payload.encode(), method="POST")
+        req.add_header("Content-Type", "application/json")
+        if TOKEN:
+            req.add_header("Authorization", f"Bearer {TOKEN}")
+        urllib.request.urlopen(req, timeout=5)
+    except Exception:
+        pass
+
+threads = [threading.Thread(target=send_error_span, args=(i,)) for i in range(80)]
+for t in threads: t.start()
+for t in threads: t.join()
+print("  80 error spans sent")
+PYEOF
 pass "80-request spike complete"
 
 # ── Summary ───────────────────────────────────────────────────────────────────
@@ -244,7 +294,10 @@ echo ""
 # ── Optional: tail logs automatically ──────────────────────────────────────────
 echo -e "${BOLD}Tailing obs-api logs for the next 45s (Ctrl+C to stop early)...${NC}"
 echo ""
-timeout 45 docker logs obs-api -f --since=10s 2>&1 | grep --line-buffered -E "slow query|ERROR|WARNING|chaos|anomaly|incident" || true
+docker logs obs-api --since=10s 2>&1 | grep -E "slow query|ERROR|WARNING|chaos|anomaly|incident" || true
+echo "(waiting 35s for anomaly detector cycle...)"
+sleep 35
+docker logs obs-api --since=45s 2>&1 | grep -E "slow query|ERROR|WARNING|chaos|anomaly|incident" || true
 
 echo ""
 echo -e "${GREEN}${BOLD}Done. Check the Incidents page now.${NC}"
