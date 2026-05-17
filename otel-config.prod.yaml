@@ -15,7 +15,8 @@ receivers:
       - obs
     collection_interval: 60s
     tls:
-      insecure: true
+      insecure: false
+      insecure_skip_verify: true
 
 processors:
   batch:
@@ -44,11 +45,12 @@ processors:
 
 exporters:
   otlphttp/self:
-    endpoint: http://obs-api:8000/ingest
+    traces_endpoint: http://obs-api:8000/ingest
+    metrics_endpoint: http://obs-api:8000/ingest
+    logs_endpoint: http://obs-api:8000/ingest
     headers:
       Authorization: "Bearer ${OBS_INGEST_TOKEN}"
     compression: none
-    # Retry on transient failures (e.g. api still starting up)
     retry_on_failure:
       enabled: true
       initial_interval: 5s
