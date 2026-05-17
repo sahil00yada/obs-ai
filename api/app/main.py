@@ -41,6 +41,9 @@ async def lifespan(app: FastAPI):
     from app.services.stream import ensure_consumer_group
     await ensure_consumer_group()
 
+    from app.telemetry import setup_telemetry
+    setup_telemetry(app)
+
     # Schedule background jobs
     from app.services.stream import run_stream_consumer
     from app.core.detector import run_detection_cycle

@@ -1,0 +1,71 @@
+receivers:
+  # Receives traces, metrics, logs from the FastAPI app via OTel SDK
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+  # Scrapes RDS PostgreSQL metrics every 60s
+  # Requires RDS_HOST, RDS_PORT, DB_USER, DB_PASSWORD in obs.env
+  postgresql:
+    endpoint: ${RDS_HOST}:${RDS_PORT}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    databases:
+      - obs
+    collection_interval: 60s
+    tls:
+      insecure: true
+
+processors:
+  batch:
+    timeout: 5s
+
+  # Stamp every signal with the required resource attributes for /ingest
+  resource:
+    attributes:
+      - key: service.name
+        value: obs-platform-api
+        action: upsert
+      - key: service.namespace
+        value: platform
+        action: upsert
+      - key: service.sensitivity
+        value: MEDIUM
+        action: upsert
+
+  # Drop noisy self-referential spans
+  filter/exclude_noise:
+    error_mode: ignore
+    traces:
+      span:
+        - 'attributes["http.route"] == "/ingest"'
+        - 'attributes["http.route"] == "/health"'
+
+exporters:
+  otlphttp/self:
+    endpoint: http://obs-api:8000/ingest
+    headers:
+      Authorization: "Bearer ${OBS_INGEST_TOKEN}"
+    compression: none
+    # Retry on transient failures (e.g. api still starting up)
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 300s
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [filter/exclude_noise, resource, batch]
+      exporters: [otlphttp/self]
+    metrics:
+      receivers: [otlp, postgresql]
+      processors: [resource, batch]
+      exporters: [otlphttp/self]
+    logs:
+      receivers: [otlp]
+      processors: [resource, batch]
+      exporters: [otlphttp/self]

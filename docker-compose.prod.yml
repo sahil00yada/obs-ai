@@ -26,6 +26,18 @@ services:
       redis:
         condition: service_healthy
 
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.0
+    container_name: obs-otel-collector
+    restart: always
+    volumes:
+      - /home/ec2-user/obs-platform/otel-config.prod.yaml:/etc/otel-config.yaml:ro
+    command: ["--config=/etc/otel-config.yaml"]
+    env_file:
+      - /home/ec2-user/obs.env
+    depends_on:
+      - api
+
   nginx:
     image: nginx:alpine
     container_name: obs-nginx

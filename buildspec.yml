@@ -37,6 +37,7 @@ artifacts:
   files:
     - appspec.yml
     - docker-compose.prod.yml
+    - otel-config.prod.yaml
     - nginx.conf
     - scripts/**/*
     - image_tag.txt

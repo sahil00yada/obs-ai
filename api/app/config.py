@@ -73,5 +73,13 @@ class Settings(BaseSettings):
     # No-data detection: minutes of silence before a NoData incident fires
     nodata_silence_minutes: int = 10
 
+    # OpenTelemetry self-instrumentation
+    # Set otel_exporter_endpoint to enable (e.g. http://otel-collector:4318). Empty = disabled.
+    otel_exporter_endpoint: str = ""
+    otel_service_name: str = "obs-platform-api"
+    otel_service_namespace: str = "platform"
+    otel_service_sensitivity: str = "MEDIUM"
+    slow_query_threshold_ms: int = 500
+
 
 settings = Settings()
