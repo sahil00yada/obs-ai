@@ -61,6 +61,7 @@ async def run_rca(incident_id: str, span_batch: list[dict]) -> None:
                     "Mark as False Positive if no real impact was observed."
                 )
                 incident.ranked_causes = []
+                incident.code_context = None
                 await db.commit()
                 return
 
