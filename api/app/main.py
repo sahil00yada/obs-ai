@@ -41,9 +41,6 @@ async def lifespan(app: FastAPI):
     from app.services.stream import ensure_consumer_group
     await ensure_consumer_group()
 
-    from app.telemetry import setup_telemetry
-    setup_telemetry(app)
-
     # Schedule background jobs
     from app.services.stream import run_stream_consumer
     from app.core.detector import run_detection_cycle
@@ -142,6 +139,9 @@ app = FastAPI(
     description="AI-native observability backend with anomaly detection, correlation, and LLM root cause analysis.",
     lifespan=lifespan,
 )
+
+from app.telemetry import setup_telemetry
+setup_telemetry(app)
 
 app.add_middleware(
     CORSMiddleware,
