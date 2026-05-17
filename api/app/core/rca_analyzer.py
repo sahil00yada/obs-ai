@@ -302,18 +302,25 @@ def _build_prompt(svc: Service, ctx: dict) -> str:
     for c in ctx["recent_commits"]:
         commits_text += (
             f"  - {c['sha']} by {c['author']}: \"{c['message']}\" "
-            f"(+{c['lines_added']}/-{c['lines_deleted']} lines, risk={c['severity']})\n"
+            f"(+{c['lines_added']}/-{c['lines_deleted']} lines, reviewer_risk={c['severity']})\n"
         )
         if c.get("summary"):
             commits_text += f"    Review: {c['summary']}\n"
 
-    return f"""You are an expert SRE analyzing a production incident. Provide a detailed root cause analysis.
+    # Find the highest-risk commit to surface in correlated_signals (may be "none")
+    risky_commit_label = "none"
+    if ctx["recent_commits"]:
+        high_risk = next((c for c in ctx["recent_commits"] if c["severity"] in ("high", "critical")), None)
+        if high_risk:
+            risky_commit_label = f"{high_risk['sha']}: {high_risk['message']}"
+
+    return f"""You are an expert SRE analyzing a production incident. Provide a root cause analysis based ONLY on the evidence below — do NOT assume a commit caused the failure unless a commit's changed files directly relate to the failing route or operation.
 
 ## Incident Context
 - Service: {svc.name} (environment: {svc.environment})
 - Current error rate: {error_rate_pct}% ({ctx['error_spans']}/{ctx['total_spans']} spans)
 - Historical baseline: {baseline_pct}%
-- Z-score: {z} (how many std deviations above baseline)
+- Z-score: {z} (standard deviations above baseline)
 - P95 latency: {ctx['p95_latency_ms']}ms
 
 ## Failing Routes/Operations
@@ -322,8 +329,11 @@ def _build_prompt(svc: Service, ctx: dict) -> str:
 ## Recent Error Logs (last 10 min)
 {logs_text or '  (no error logs captured)'}
 
-## Recent Git Commits (may be related)
+## Recent Git Commits (reviewer_risk is an automated score — only blame a commit if its changed files are semantically related to the failing operation)
 {commits_text or '  (no GitHub integration connected)'}
+
+## Known benign errors (do NOT flag these as root causes)
+- "BUSYGROUP Consumer Group name already exists" — Redis returns this on every app restart when the consumer group already exists. It is caught and ignored in code. Not a bug.
 
 ## Instructions
 Respond in this exact JSON format (no markdown, no code fences):
@@ -331,17 +341,17 @@ Respond in this exact JSON format (no markdown, no code fences):
   "summary": "2-3 sentence plain-English description of what is failing and likely why",
   "severity": "P1 or P2",
   "ranked_causes": [
-    {{"rank": 1, "cause": "...", "evidence": "...", "confidence": 0.0-1.0}},
+    {{"rank": 1, "cause": "...", "evidence": "specific log line or span detail that supports this", "confidence": 0.0-1.0}},
     {{"rank": 2, "cause": "...", "evidence": "...", "confidence": 0.0-1.0}}
   ],
   "correlated_signals": {{
     "z_score": {z},
     "error_rate_vs_baseline": "{error_rate_pct}% vs {baseline_pct}% baseline",
     "top_failing_route": "{ctx['top_failing_routes'][0]['route'] if ctx['top_failing_routes'] else 'unknown'}",
-    "recent_risky_commit": "{ctx['recent_commits'][0]['sha'] + ': ' + (ctx['recent_commits'][0]['message'] or '') if ctx['recent_commits'] else 'none'}"
+    "recent_risky_commit": "{risky_commit_label}"
   }},
   "code_context": {{
-    "likely_files": ["list of file paths likely involved based on failing routes"],
+    "likely_files": ["only real file paths from the codebase that are directly involved — do not guess"],
     "fix_recommendation": "Specific actionable fix — what to change and where",
     "immediate_actions": ["action 1", "action 2"]
   }}
