@@ -119,27 +119,27 @@ def _register_slow_query_listener() -> None:
     """Emit a WARNING log for any SQL query that exceeds slow_query_threshold_ms."""
     try:
         from sqlalchemy import event
-        from sqlalchemy.engine import Engine
+        from app.database import engine as async_engine
     except ImportError:
         return
 
+    sync_engine = async_engine.sync_engine
     threshold_s = settings.slow_query_threshold_ms / 1000.0
     slow_log = logging.getLogger("obs.slow_query")
 
-    # before_execute / after_execute fire at the Connection level before dialect
-    # translation — these work with asyncpg where cursor-level events do not.
-    @event.listens_for(Engine, "before_execute")
-    def _before(conn, clauseelement, multiparams, params, execution_options):
+    # Register on the sync_engine instance — cursor-level events fire here
+    # even when the outer call is async (asyncpg shim routes through this layer).
+    @event.listens_for(sync_engine, "before_cursor_execute")
+    def _before(conn, cursor, statement, parameters, context, executemany):
         conn.info.setdefault("_query_start", time.perf_counter())
 
-    @event.listens_for(Engine, "after_execute")
-    def _after(conn, clauseelement, multiparams, params, execution_options, result):
+    @event.listens_for(sync_engine, "after_cursor_execute")
+    def _after(conn, cursor, statement, parameters, context, executemany):
         elapsed = time.perf_counter() - conn.info.pop("_query_start", time.perf_counter())
         if elapsed >= threshold_s:
-            statement = str(clauseelement)[:500]
             slow_log.warning(
                 "Slow query (%.0f ms): %s",
                 elapsed * 1000,
-                statement,
-                extra={"duration_ms": round(elapsed * 1000), "sql": statement},
+                statement[:500],
+                extra={"duration_ms": round(elapsed * 1000), "sql": statement[:500]},
             )
