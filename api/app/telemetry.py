@@ -126,17 +126,20 @@ def _register_slow_query_listener() -> None:
     threshold_s = settings.slow_query_threshold_ms / 1000.0
     slow_log = logging.getLogger("obs.slow_query")
 
-    @event.listens_for(Engine, "before_cursor_execute")
-    def _before(conn, cursor, statement, parameters, context, executemany):
+    # before_execute / after_execute fire at the Connection level before dialect
+    # translation — these work with asyncpg where cursor-level events do not.
+    @event.listens_for(Engine, "before_execute")
+    def _before(conn, clauseelement, multiparams, params, execution_options):
         conn.info.setdefault("_query_start", time.perf_counter())
 
-    @event.listens_for(Engine, "after_cursor_execute")
-    def _after(conn, cursor, statement, parameters, context, executemany):
+    @event.listens_for(Engine, "after_execute")
+    def _after(conn, clauseelement, multiparams, params, execution_options, result):
         elapsed = time.perf_counter() - conn.info.pop("_query_start", time.perf_counter())
         if elapsed >= threshold_s:
+            statement = str(clauseelement)[:500]
             slow_log.warning(
                 "Slow query (%.0f ms): %s",
                 elapsed * 1000,
-                statement[:500],
-                extra={"duration_ms": round(elapsed * 1000), "sql": statement[:500]},
+                statement,
+                extra={"duration_ms": round(elapsed * 1000), "sql": statement},
             )
