@@ -52,6 +52,18 @@ async def run_rca(incident_id: str, span_batch: list[dict]) -> None:
                 return
 
             context = await _collect_context(db, svc, span_batch)
+
+            # Abort if there's no signal — prevents hallucination on re-runs of closed incidents
+            if context["total_spans"] == 0 and not context["recent_error_logs"]:
+                incident.llm_summary = (
+                    "No span or log data available for this incident window. "
+                    "This may be a false positive or the incident window has expired. "
+                    "Mark as False Positive if no real impact was observed."
+                )
+                incident.ranked_causes = []
+                await db.commit()
+                return
+
             analysis = await _call_llm(svc, context)
 
             incident.llm_summary = analysis["summary"]
@@ -334,6 +346,10 @@ def _build_prompt(svc: Service, ctx: dict) -> str:
 
 ## Known benign errors (do NOT flag these as root causes)
 - "BUSYGROUP Consumer Group name already exists" — Redis returns this on every app restart when the consumer group already exists. It is caught and ignored in code. Not a bug.
+
+## Hard rules
+- If ranked_causes evidence comes only from commits and NOT from logs or span data, set confidence below 0.3 and say so explicitly.
+- Never invent file paths. Only list files under "likely_files" if the failing route name directly maps to a known file pattern.
 
 ## Instructions
 Respond in this exact JSON format (no markdown, no code fences):
