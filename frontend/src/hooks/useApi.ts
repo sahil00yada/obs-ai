@@ -38,6 +38,10 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     throw new Error((body as any).detail || `HTTP ${res.status}`);
   }
 
+  if (res.status === 204 || res.headers.get('content-length') === '0') {
+    return undefined as unknown as T;
+  }
+
   return res.json();
 }
 
@@ -173,6 +177,12 @@ export function useDeleteService() {
   return useMutation({
     mutationFn: (serviceId: string) =>
       apiFetch(`/v1/services/${serviceId}`, { method: 'DELETE' }),
+    onMutate: (serviceId: string) => {
+      qc.setQueryData(['services'], (old: any) =>
+        Array.isArray(old) ? old.filter((s: any) => s.id !== serviceId) : old
+      );
+    },
+    onError: () => qc.invalidateQueries({ queryKey: ['services'] }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['services'] }),
   });
 }
@@ -576,6 +586,12 @@ export function useRemoveVerticalMember(verticalId: string) {
   return useMutation({
     mutationFn: (userId: string) =>
       apiFetch(`/v1/verticals/${verticalId}/members/${userId}`, { method: 'DELETE' }),
+    onMutate: (userId: string) => {
+      qc.setQueryData(['vertical-members', verticalId], (old: any) =>
+        Array.isArray(old) ? old.filter((m: any) => m.user_id !== userId) : old
+      );
+    },
+    onError: () => qc.invalidateQueries({ queryKey: ['vertical-members', verticalId] }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['vertical-members', verticalId] }),
   });
 }
