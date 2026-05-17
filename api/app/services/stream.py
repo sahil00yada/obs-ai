@@ -43,8 +43,11 @@ async def ensure_consumer_group() -> None:
         return
     try:
         await redis.xgroup_create(settings.ingest_stream_key, CONSUMER_GROUP, id="0", mkstream=True)
-    except Exception:
-        pass  # group already exists — not an error
+    except Exception as e:
+        # BUSYGROUP = group already exists, expected on every restart after first deploy.
+        # Swallow silently so OTel doesn't count this as an error span.
+        if "BUSYGROUP" not in str(e):
+            raise
 
 
 def _get_attr(attrs: list, key: str):
