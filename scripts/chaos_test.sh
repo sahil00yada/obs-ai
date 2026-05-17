@@ -227,44 +227,39 @@ PYEOF
 pass "Structured error/warning logs injected"
 
 # ── Phase 7: Concurrent spike — push error rate above Z-score threshold ────────
-step "7" "Final error rate spike — concurrent requests to push Z-score > 2.0"
-fire "Launching 80 concurrent error spans via ingest..."
-docker exec "$API_CONTAINER" python3 - <<PYEOF
-import urllib.request, urllib.error, threading, uuid, json
+step "7" "Final error rate spike — 500 error spans in 5 waves to push Z-score > 2.0"
+fire "Writing flood script and copying into container..."
+cat > /tmp/_chaos_flood.py << 'PYEOF'
+import json, threading, uuid, time, os, urllib.request
 
-API = "http://localhost:8000"
-TOKEN = """$INGEST_TOKEN"""
+TOKEN = os.environ.get("INGEST_TOKEN", "")
 
-def send_error_span(i):
-    trace_id = uuid.uuid4().hex + uuid.uuid4().hex[:0]  # 32 hex chars
-    span_id  = uuid.uuid4().hex[:16]
-    payload  = json.dumps({"resourceSpans": [{"resource": {"attributes": [
-        {"key": "service.name", "value": {"stringValue": "obs-api"}},
-        {"key": "service.namespace", "value": {"stringValue": "platform"}},
+def send_error(i):
+    payload = json.dumps({"resourceSpans": [{"resource": {"attributes": [
+        {"key": "service.name",        "value": {"stringValue": "obs-api"}},
+        {"key": "service.namespace",   "value": {"stringValue": "platform"}},
         {"key": "service.sensitivity", "value": {"stringValue": "MEDIUM"}},
-    ]}, "scopeSpans": [{"spans": [{
-        "traceId": trace_id, "spanId": span_id,
-        "name": f"chaos.error.{i}",
-        "startTimeUnixNano": "1000000000000",
-        "endTimeUnixNano":   "2000000000000",
-        "status": {"code": 2, "message": f"deliberate chaos error {i}"},
-        "attributes": [{"key": "http.route", "value": {"stringValue": f"/chaos/{i}"}}],
-    }]}]}]})
+    ]}, "scopeSpans": [{"spans": [{"traceId": uuid.uuid4().hex + uuid.uuid4().hex,
+        "spanId": uuid.uuid4().hex[:16], "name": f"chaos.error.{i}",
+        "startTimeUnixNano": "1000000000000", "endTimeUnixNano": "2000000000000",
+        "status": {"code": 2, "message": f"deliberate chaos error {i}"}}]}]}]})
     try:
-        req = urllib.request.Request(f"{API}/ingest", data=payload.encode(), method="POST")
+        req = urllib.request.Request("http://localhost:8000/ingest", data=payload.encode(), method="POST")
         req.add_header("Content-Type", "application/json")
-        if TOKEN:
-            req.add_header("Authorization", f"Bearer {TOKEN}")
-        urllib.request.urlopen(req, timeout=5)
-    except Exception:
-        pass
+        if TOKEN: req.add_header("Authorization", f"Bearer {TOKEN}")
+        urllib.request.urlopen(req, timeout=3)
+    except: pass
 
-threads = [threading.Thread(target=send_error_span, args=(i,)) for i in range(80)]
-for t in threads: t.start()
-for t in threads: t.join()
-print("  80 error spans sent")
+for wave in range(5):
+    threads = [threading.Thread(target=send_error, args=(wave*100+i,)) for i in range(100)]
+    for t in threads: t.start()
+    for t in threads: t.join()
+    print(f"  wave {wave+1}/5 complete (100 error spans)")
+    time.sleep(2)
 PYEOF
-pass "80-request spike complete"
+docker cp /tmp/_chaos_flood.py "$API_CONTAINER":/tmp/_chaos_flood.py
+docker exec -e INGEST_TOKEN="$INGEST_TOKEN" "$API_CONTAINER" python3 /tmp/_chaos_flood.py
+pass "500-span error flood complete"
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 echo ""
