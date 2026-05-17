@@ -1,12 +1,11 @@
 receivers:
-  # Receives traces, metrics, logs from the FastAPI app via OTel SDK
+  # App traces/metrics/logs from FastAPI OTel SDK (obs-api + obs-worker)
   otlp:
     protocols:
       http:
         endpoint: 0.0.0.0:4318
 
-  # Scrapes RDS PostgreSQL metrics every 60s
-  # Requires RDS_HOST, RDS_PORT, DB_USER, DB_PASSWORD in obs.env
+  # RDS metrics → obs-db
   postgresql:
     endpoint: ${RDS_HOST}:${RDS_PORT}
     username: ${DB_USER}
@@ -18,15 +17,28 @@ receivers:
       insecure: false
       insecure_skip_verify: true
 
+  # Redis metrics → obs-redis
+  redis:
+    endpoint: obs-redis:6379
+    collection_interval: 30s
+
 processors:
   batch:
     timeout: 5s
 
-  # Stamp every signal with the required resource attributes for /ingest
-  resource:
+  # Drop noisy self-referential spans from obs-api
+  filter/exclude_noise:
+    error_mode: ignore
+    traces:
+      span:
+        - 'attributes["http.route"] == "/ingest"'
+        - 'attributes["http.route"] == "/health"'
+
+  # Stamp obs-db resource attributes (required by /ingest)
+  resource/db:
     attributes:
       - key: service.name
-        value: obs-platform-api
+        value: obs-db
         action: upsert
       - key: service.namespace
         value: platform
@@ -35,13 +47,18 @@ processors:
         value: MEDIUM
         action: upsert
 
-  # Drop noisy self-referential spans
-  filter/exclude_noise:
-    error_mode: ignore
-    traces:
-      span:
-        - 'attributes["http.route"] == "/ingest"'
-        - 'attributes["http.route"] == "/health"'
+  # Stamp obs-redis resource attributes
+  resource/redis:
+    attributes:
+      - key: service.name
+        value: obs-redis
+        action: upsert
+      - key: service.namespace
+        value: platform
+        action: upsert
+      - key: service.sensitivity
+        value: LOW
+        action: upsert
 
 exporters:
   otlphttp/self:
@@ -50,6 +67,7 @@ exporters:
     logs_endpoint: http://obs-api:8000/ingest
     headers:
       Authorization: "Bearer ${OBS_INGEST_TOKEN}"
+    encoding: json
     compression: none
     retry_on_failure:
       enabled: true
@@ -59,15 +77,28 @@ exporters:
 
 service:
   pipelines:
+    # obs-api (HTTP) + obs-worker (background jobs) — service.name set by SDK
     traces:
       receivers: [otlp]
-      processors: [filter/exclude_noise, resource, batch]
+      processors: [filter/exclude_noise, batch]
       exporters: [otlphttp/self]
-    metrics:
-      receivers: [otlp, postgresql]
-      processors: [resource, batch]
+    metrics/app:
+      receivers: [otlp]
+      processors: [batch]
       exporters: [otlphttp/self]
     logs:
       receivers: [otlp]
-      processors: [resource, batch]
+      processors: [batch]
+      exporters: [otlphttp/self]
+
+    # obs-db — RDS metrics
+    metrics/db:
+      receivers: [postgresql]
+      processors: [resource/db, batch]
+      exporters: [otlphttp/self]
+
+    # obs-redis — Redis metrics
+    metrics/redis:
+      receivers: [redis]
+      processors: [resource/redis, batch]
       exporters: [otlphttp/self]

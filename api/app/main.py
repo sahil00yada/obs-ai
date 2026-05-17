@@ -48,9 +48,24 @@ async def lifespan(app: FastAPI):
     from app.core.baseline import run_nightly_baseline_batch
     from app.database import AsyncSessionLocal
 
-    scheduler.add_job(run_stream_consumer, "interval", seconds=5, id="stream_consumer", max_instances=1)
-    scheduler.add_job(run_detection_cycle, "interval", seconds=settings.detection_interval_seconds, id="detector", max_instances=1)
-    scheduler.add_job(run_health_checks, "interval", seconds=60, id="health_checker", max_instances=1)
+    async def _traced_stream_consumer():
+        from app.telemetry import job_span
+        with job_span("stream_consumer"):
+            await run_stream_consumer()
+
+    async def _traced_detection_cycle():
+        from app.telemetry import job_span
+        with job_span("detection_cycle"):
+            await run_detection_cycle()
+
+    async def _traced_health_checks():
+        from app.telemetry import job_span
+        with job_span("health_checker"):
+            await run_health_checks()
+
+    scheduler.add_job(_traced_stream_consumer, "interval", seconds=5, id="stream_consumer", max_instances=1)
+    scheduler.add_job(_traced_detection_cycle, "interval", seconds=settings.detection_interval_seconds, id="detector", max_instances=1)
+    scheduler.add_job(_traced_health_checks, "interval", seconds=60, id="health_checker", max_instances=1)
     scheduler.add_job(_run_github_poller, "interval", minutes=10, id="github_poller", max_instances=1)
     scheduler.add_job(
         _run_baseline_batch,
@@ -88,47 +103,61 @@ async def lifespan(app: FastAPI):
 
 async def _run_github_poller():
     from app.services.github import run_github_poller
-    await run_github_poller()
+    from app.telemetry import job_span
+    with job_span("github_poller"):
+        await run_github_poller()
 
 
 async def _run_baseline_batch():
     from app.core.baseline import run_nightly_baseline_batch
     from app.database import AsyncSessionLocal
-    async with AsyncSessionLocal() as db:
-        await run_nightly_baseline_batch(db)
+    from app.telemetry import job_span
+    with job_span("baseline_batch"):
+        async with AsyncSessionLocal() as db:
+            await run_nightly_baseline_batch(db)
 
 
 async def _run_check_soft_deletes():
     from app.database import AsyncSessionLocal
     from app.jobs.lifecycle import check_soft_deletes
-    async with AsyncSessionLocal() as db:
-        await check_soft_deletes(db)
+    from app.telemetry import job_span
+    with job_span("check_soft_deletes"):
+        async with AsyncSessionLocal() as db:
+            await check_soft_deletes(db)
 
 
 async def _run_warn_soft_deletes():
     from app.database import AsyncSessionLocal
     from app.jobs.lifecycle import warn_soft_deletes
-    async with AsyncSessionLocal() as db:
-        await warn_soft_deletes(db)
+    from app.telemetry import job_span
+    with job_span("warn_soft_deletes"):
+        async with AsyncSessionLocal() as db:
+            await warn_soft_deletes(db)
 
 
 async def _run_check_buffer_expiry():
     from app.database import AsyncSessionLocal
     from app.jobs.lifecycle import check_buffer_expiry
-    async with AsyncSessionLocal() as db:
-        await check_buffer_expiry(db)
+    from app.telemetry import job_span
+    with job_span("check_buffer_expiry"):
+        async with AsyncSessionLocal() as db:
+            await check_buffer_expiry(db)
 
 
 async def _run_clean_notifications():
     from app.database import AsyncSessionLocal
     from app.jobs.lifecycle import clean_notifications
-    async with AsyncSessionLocal() as db:
-        await clean_notifications(db)
+    from app.telemetry import job_span
+    with job_span("clean_notifications"):
+        async with AsyncSessionLocal() as db:
+            await clean_notifications(db)
 
 
 async def _run_retention_cleanup():
     from app.core.retention import run_retention_cleanup
-    await run_retention_cleanup()
+    from app.telemetry import job_span
+    with job_span("retention_cleanup"):
+        await run_retention_cleanup()
 
 
 # ── App ──────────────────────────────────────────────────────────────────────

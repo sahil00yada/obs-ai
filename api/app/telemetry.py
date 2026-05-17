@@ -1,6 +1,7 @@
 import logging
 import time
-from typing import TYPE_CHECKING
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Optional
 
 from .config import settings
 
@@ -8,6 +9,9 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
 logger = logging.getLogger(__name__)
+
+# Non-global tracer provider for background jobs (obs-worker)
+_worker_tracer: Optional[object] = None
 
 
 def setup_telemetry(app: "FastAPI") -> None:
@@ -31,39 +35,50 @@ def setup_telemetry(app: "FastAPI") -> None:
     from opentelemetry.instrumentation.redis import RedisInstrumentor
     from opentelemetry.instrumentation.logging import LoggingInstrumentor
 
-    resource = Resource(attributes={
-        SERVICE_NAME: settings.otel_service_name,
-        "service.namespace": settings.otel_service_namespace,
-        "service.sensitivity": settings.otel_service_sensitivity,
-    })
-
     endpoint = settings.otel_exporter_endpoint.rstrip("/")
 
-    # Traces
-    tracer_provider = TracerProvider(resource=resource)
+    def _make_exporter_kwargs():
+        return dict(endpoint=f"{endpoint}/v1/traces")
+
+    def _resource(service_name: str) -> Resource:
+        return Resource(attributes={
+            SERVICE_NAME: service_name,
+            "service.namespace": settings.otel_service_namespace,
+            "service.sensitivity": settings.otel_service_sensitivity,
+        })
+
+    # ── obs-api: HTTP layer (global provider) ─────────────────────
+    api_resource = _resource("obs-api")
+    tracer_provider = TracerProvider(resource=api_resource)
     tracer_provider.add_span_processor(
         BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{endpoint}/v1/traces"))
     )
     trace.set_tracer_provider(tracer_provider)
 
-    # Metrics
     metric_reader = PeriodicExportingMetricReader(
         OTLPMetricExporter(endpoint=f"{endpoint}/v1/metrics"),
         export_interval_millis=60_000,
     )
-    meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
+    meter_provider = MeterProvider(resource=api_resource, metric_readers=[metric_reader])
     metrics.set_meter_provider(meter_provider)
 
-    # Logs
-    log_provider = LoggerProvider(resource=resource)
+    log_provider = LoggerProvider(resource=api_resource)
     log_provider.add_log_record_processor(
         BatchLogRecordProcessor(OTLPLogExporter(endpoint=f"{endpoint}/v1/logs"))
     )
     set_logger_provider(log_provider)
 
-    # Auto-instrumentation
-    excluded = "/ingest,/health"
-    FastAPIInstrumentor.instrument_app(app, excluded_urls=excluded)
+    # ── obs-worker: background jobs (non-global provider) ─────────
+    global _worker_tracer
+    worker_resource = _resource("obs-worker")
+    worker_provider = TracerProvider(resource=worker_resource)
+    worker_provider.add_span_processor(
+        BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{endpoint}/v1/traces"))
+    )
+    _worker_tracer = worker_provider.get_tracer("obs.worker")
+
+    # ── Auto-instrumentation ───────────────────────────────────────
+    FastAPIInstrumentor.instrument_app(app, excluded_urls="/ingest,/health")
     SQLAlchemyInstrumentor().instrument()
     RedisInstrumentor().instrument()
     LoggingInstrumentor().instrument(set_logging_format=True)
@@ -71,11 +86,33 @@ def setup_telemetry(app: "FastAPI") -> None:
     _register_slow_query_listener()
 
     logger.info(
-        "OTel self-instrumentation enabled → %s (service=%s namespace=%s)",
+        "OTel self-instrumentation enabled → %s  services: obs-api, obs-worker, obs-db, obs-redis",
         endpoint,
-        settings.otel_service_name,
-        settings.otel_service_namespace,
     )
+
+
+@contextmanager
+def job_span(job_name: str):
+    """
+    Wraps a background job in an obs-worker span.
+    No-op if OTel is not configured.
+
+    Usage:
+        with job_span("run_detection_cycle"):
+            await run_detection_cycle()
+    """
+    if _worker_tracer is None:
+        yield
+        return
+
+    with _worker_tracer.start_as_current_span(job_name) as span:
+        try:
+            yield span
+        except Exception as exc:
+            from opentelemetry.trace import StatusCode
+            span.set_status(StatusCode.ERROR, str(exc))
+            span.record_exception(exc)
+            raise
 
 
 def _register_slow_query_listener() -> None:
