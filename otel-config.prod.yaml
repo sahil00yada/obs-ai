@@ -69,6 +69,8 @@ exporters:
       Authorization: "Bearer ${OBS_INGEST_TOKEN}"
     encoding: json
     compression: none
+    timeout: 10s
+    disable_keep_alives: true
     retry_on_failure:
       enabled: true
       initial_interval: 5s
