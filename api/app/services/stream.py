@@ -97,7 +97,7 @@ async def _evaluate_error_rate(db, service_id: UUID, org_id: UUID, spans: list[d
             Incident.status == IncidentStatus.OPEN,
         )
     )
-    open_incident = existing_r.scalar_one_or_none()
+    open_incident = existing_r.scalars().first()
 
     if error_rate >= ERROR_RATE_THRESHOLD and not open_incident:
         from app.core.maintenance import is_in_maintenance

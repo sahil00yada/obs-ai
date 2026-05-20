@@ -134,6 +134,20 @@ async def _detect(db: AsyncSession) -> None:
             await _check_nodata(service, now, db)
             continue
 
+        # Auto-resolve any open NO_DATA incident now that data is flowing
+        nodata_r = await db.execute(
+            select(Incident).where(
+                Incident.service_id == service.id,
+                Incident.status == IncidentStatus.OPEN,
+                Incident.cause == IncidentCause.NO_DATA,
+            )
+        )
+        nodata_incident = nodata_r.scalars().first()
+        if nodata_incident:
+            nodata_incident.status = IncidentStatus.RESOLVED
+            nodata_incident.resolved_at = datetime.now(timezone.utc)
+            nodata_incident.llm_summary += " [Auto-resolved: telemetry resumed.]"
+
         by_metric: dict = defaultdict(list)
         for w in windows:
             by_metric[w.metric_name].append(w)
