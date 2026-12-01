@@ -1,255 +1,130 @@
-# Observability Platform
+<div align="center">
 
-Full-stack AI-powered observability SaaS. Detects anomalies per integration/tenant, correlates with GitHub commits, applies JIT semantic RAG filtering, reasons with Claude or GPT-4o, delivers root cause analysis to a React dashboard and Slack. Includes automated commit security review on every push.
+# 🔎 ObsAI
 
-```
-obs-platform/
-├── backend/     — Node.js / TypeScript API, detection engine, AI forensics
-└── frontend/    — React + Recharts dashboard (multi-tenant aware)
-```
+**AI root-cause analysis for production incidents.**
 
----
+ObsAI ingests OpenTelemetry traces, metrics and logs, detects anomalies against learned baselines, gathers the evidence around each incident (deploys, co-occurring signals, error spikes, similar past incidents, suspicious commits), and asks an LLM for a **ranked, evidence-cited diagnosis**. The result lands in a dashboard and in Slack.
 
-## Quick Start — 3 terminals, ~10 minutes
+![Python](https://img.shields.io/badge/Python-3.12-0d1117?logo=python&logoColor=00ff9c)
+![FastAPI](https://img.shields.io/badge/FastAPI-0d1117?logo=fastapi&logoColor=00ff9c)
+![Postgres](https://img.shields.io/badge/Postgres_+_pgvector-0d1117?logo=postgresql&logoColor=00ff9c)
+![Redis](https://img.shields.io/badge/Redis-0d1117?logo=redis&logoColor=00ff9c)
+![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-0d1117?logo=opentelemetry&logoColor=00ff9c)
+![React](https://img.shields.io/badge/React-0d1117?logo=react&logoColor=00ff9c)
+![AWS](https://img.shields.io/badge/AWS_EC2_·_ECR_·_RDS-0d1117?logo=amazonwebservices&logoColor=00ff9c)
 
-### Prerequisites
-- Docker + Docker Compose
-- Node.js 20+
-- Anthropic **or** OpenAI API key
-- GitHub token → https://github.com/settings/tokens (repo read scope)
+</div>
 
 ---
 
-### Terminal 1 — Infrastructure (Postgres + Redis)
+## Why
+
+On-call engineers lose most of an incident to *gathering context*: what deployed, what else is spiking, has this happened before? ObsAI does that gathering automatically, **before** the LLM is involved. The model only reasons over evidence it has been handed, and it has to cite that evidence for every cause it proposes.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Your services<br/>OTel SDK] -->|OTLP| B[OTel Collector]
+    B -->|/ingest| C[FastAPI]
+    C --> D[(Postgres<br/>+ pgvector)]
+    C --> E[(Redis<br/>streams · cache)]
+    E --> F[Detector<br/>z-score every 30s]
+    F -->|anomaly| G[Correlator<br/>JIT-RAG context]
+    G --> H[LLM<br/>Claude / GPT-4o]
+    H --> I[Incident + RCA]
+    I --> J[React dashboard]
+    I --> K[Slack]
+    L[GitHub] -->|commits · diffs| G
+```
+
+1. **Ingest.** An OpenTelemetry Collector forwards OTLP/JSON traces, metrics and logs to `/ingest`, authenticated with an org token. Events are buffered through Redis streams and rolled into metric windows.
+2. **Detect.** Every 30 s the detector buckets recent windows and computes **z-scores** against seasonal baselines (cached in Redis, with the database as fallback). A threshold breach sustained over consecutive windows becomes an anomaly, and a service that goes silent opens a **NoData** incident.
+3. **Correlate (JIT-RAG).** For each anomaly, the correlator assembles a context packet:
+   - an **external-dependency short-circuit**: if a health-checked dependency is degraded, it says so and stops
+   - **deploys** in the previous 2 hours
+   - **co-occurring anomalies** within a 30-minute window
+   - **error-log spikes**
+   - the **top 5 similar past incidents** by pgvector cosine similarity
+   - **commits ranked by semantic relevance** to the error, using embeddings of commit messages and diffs
+4. **Diagnose.** The LLM must return strict JSON: a summary, up to 5 causes ranked by confidence (each with an `evidence` field and a runnable `fix_command`), blast radius, severity and recommended action. It is told to admit low confidence rather than guess, and it is skipped entirely when there is no signal.
+5. **Learn.** Engineers confirm or dismiss incidents, and their feedback adjusts baselines through an **EMA update**. A nightly batch recomputes seasonal p50/p95/σ from 28 days of data.
+
+### Also included
+- 🛡️ **Commit reviewer**: every new commit diff is reviewed by an LLM for security, performance and code-quality issues, and the findings are graded `CRITICAL / WARNING / INFO / CLEAN`.
+- 🏢 **Multi-tenant**: orgs, verticals, services, RBAC, invites and approval flows, plus a super-admin console.
+- 🔐 Per-org LLM keys and secrets **encrypted at rest** (Fernet), with rotatable ingest tokens.
+- 🛠️ Maintenance windows (to suppress alerts), retention and soft-delete jobs, and Slack Block Kit notifications.
+- 📈 The platform instruments itself with OpenTelemetry (FastAPI, SQLAlchemy, Redis and logging).
+
+## Tech stack
+
+| | |
+|---|---|
+| **API** | FastAPI · async SQLAlchemy 2 · Alembic · Pydantic v2 · APScheduler |
+| **Data** | PostgreSQL 15 + pgvector · Redis 7 (streams, baseline cache, health cache) |
+| **AI** | Anthropic Claude / OpenAI GPT-4o (switchable) · `text-embedding-3-small` |
+| **Telemetry** | OpenTelemetry Collector (OTLP gRPC/HTTP) · OTel Python instrumentation |
+| **Frontend** | React 18 · TypeScript · Vite · Tailwind · Recharts · Zustand |
+| **Infra** | Docker · GitHub Actions → ECR → EC2 · RDS · nginx |
+| **Tests** | pytest suite covering auth, core engine, incidents, deploys, GitHub and dashboard |
+
+## Project layout
+
+```
+api/
+├── app/
+│   ├── api/        REST routers: ingest, incidents, services, deploys, github, search…
+│   ├── core/       detector · baseline · correlator · rag · llm · rca_analyzer · commit_reviewer
+│   ├── services/   slack, email, github, health checker, encryption, stream consumer
+│   ├── models/     SQLAlchemy models (incl. pgvector embeddings)
+│   └── middleware/ JWT auth, RBAC
+├── alembic/        migrations
+└── tests/
+frontend/           React dashboard (incidents, baselines, commit reviews, team, settings)
+otel-config*.yaml   collector configs (local / prod)
+scripts/            deploy, preflight and chaos-test scripts
+```
+
+## Run it locally
+
+**Prerequisites:** Docker, Node 20+, and an Anthropic or OpenAI API key.
 
 ```bash
-cd backend
-docker compose up
+# 1. Configure the API
+cp api/.env.example api/.env          # fill in JWT_SECRET, an LLM key, etc.
+
+# 2. Start Postgres (pgvector), Redis and the API
+docker compose up -d
+docker compose exec api alembic upgrade head
+# API:  http://localhost:8000   ·   docs: http://localhost:8000/docs
+
+# 3. Start the dashboard
+cd frontend && npm install && npm run dev
+# UI:   http://localhost:5173
 ```
 
----
-
-### Terminal 2 — Backend API + Detection engine
+**Send it telemetry.** Create a service in the UI to get an ingest token, then run the collector:
 
 ```bash
-cd backend
-cp .env.example .env
-# Fill in required variables (see Environment Variables section below)
-npm install
-npm run dev
+export OBS_INGEST_TOKEN=<your-token>
+docker run --rm -p 4317:4317 -p 4318:4318 \
+  -e OBS_INGEST_TOKEN \
+  -v $PWD/otel-config.yaml:/etc/otelcol-contrib/config.yaml \
+  otel/opentelemetry-collector-contrib:0.111.0
 ```
 
-You should see:
-```
-[Server]  http://localhost:3000
-[Queue]   Persistent background worker running
-[Detector] Running every 30s
-[Commit Reviewer] Polling <owner>/<repo> every 10m
-```
+Then point any OpenTelemetry SDK at `http://localhost:4318`. `scripts/chaos_test.sh` deliberately breaks the platform (slow queries, constraint violations, error-rate spikes, Redis flooding) so you can watch an incident and its RCA appear.
 
----
-
-### Terminal 3 — Frontend
+**Tests**
 
 ```bash
-cd frontend
-npm install
-npm run dev
+cd api && pip install -r requirements-test.txt && pytest
 ```
 
-Open **http://localhost:5173**
+See [`api/tests/README.md`](api/tests/README.md) for test-database setup.
 
----
+## Deployment
 
-### Onboard your first integration
-
-```bash
-# 1. Register an organization
-curl -X POST http://localhost:3000/api/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"orgName": "Acme Corp", "email": "admin@acme.com", "password": "secret"}'
-# → returns { token, data: { org, user } }
-
-# 2. Create an integration (gets an ingest API key)
-curl -X POST http://localhost:3000/api/integrations \
-  -H "Authorization: Bearer <JWT_TOKEN>" \
-  -H "Content-Type: application/json" \
-  -d '{"name": "payment-service", "type": "CUSTOM_APP"}'
-# → returns { data: { config: { ingest_api_key: "obs_..." } } }
-
-# 3. Send logs from your service
-curl -X POST http://localhost:3000/ingest \
-  -H "x-api-key: obs_..." \
-  -H "Content-Type: application/json" \
-  -d '{"level": "error", "message": "Connection pool exhausted after 30000ms"}'
-```
-
----
-
-### Trigger an incident (simulation)
-
-Option A — scripted simulation (fastest):
-```bash
-cd backend
-npm run simulate
-```
-
-Option B — live sample service you can break and fix:
-```bash
-cd backend
-npm run sample-service
-
-# In a 5th terminal:
-curl -X POST http://localhost:3001/break \
-  -H "Content-Type: application/json" \
-  -d '{"reason": "N+1 query missing index on products.sku"}'
-
-# After seeing the incident in the dashboard:
-curl -X POST http://localhost:3001/fix
-```
-
----
-
-## What you'll see
-
-Within 30–60 seconds of triggering an incident:
-
-1. **Backend terminal** — colored incident report with signal, deploy, slow query logs, and ranked root causes
-2. **Frontend dashboard** (`http://localhost:5173`) — live service health table, incident cards with expandable root cause analysis, confidence bars, fix commands, PR review page
-3. **Slack** — rich Block Kit message (if `SLACK_WEBHOOK_URL` is set)
-
----
-
-## Architecture
-
-```
-Your App → POST /ingest (Bearer obs_...)
-                │
-          Redis Stream (obs:logs:stream)
-                │
-      Stream Consumer (batch → Prisma → Postgres)
-                │
-      Detection Engine (every 30s, per integration)
-      Z-Score vs rolling baseline
-                │ anomaly
-      Correlation Engine
-      GitHub commits + ORM slow query logs
-                │ context packet
-      JIT RAG Engine (OpenAI embeddings → cosine similarity)
-      Prunes commits down to top-3 most semantically relevant
-                │
-      Claude / GPT-4o → ranked root causes (JSON)
-                │
-      Terminal report + React dashboard + Slack
-
-GitHub Polling (every 10m)
-      → Commit Review Engine (security + perf analysis)
-      → Stored in Postgres → surfaced on PR Reviews page
-```
-
-### Multi-tenant isolation
-
-Every log, anomaly, deploy event, and incident is scoped to `orgId` + `integrationId` in Postgres. JWT tokens carry `orgId` so the frontend only ever reads its own tenant's data. The ingest endpoint authenticates via a per-integration `ingest_api_key` (no JWT needed for push paths).
-
-### No direct DB access needed
-
-The platform reads DB intelligence from application logs:
-- ORM slow query logs (Prisma: `+45231ms`, TypeORM: `[SLOW QUERY: 38000ms]`)
-- Connection pool exhaustion errors logged by the app
-- DB timeout messages from service logs
-
----
-
-## Backend API
-
-### Auth
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| POST | `/api/auth/register` | — | Create org + admin user, returns JWT |
-| POST | `/api/auth/login` | — | Authenticate, returns JWT |
-
-### Integrations (JWT required)
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| POST | `/api/integrations` | JWT | Create integration, auto-generates `ingest_api_key` |
-| GET | `/api/integrations` | JWT | List org integrations |
-
-### Telemetry Ingestion (ingest key required)
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| POST | `/ingest` | `x-api-key` or `Bearer` | Send log entries (single or batch array) |
-| POST | `/deploy` | `Bearer` | Record a deployment event |
-
-### Dashboard & Incidents (org-scoped)
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/stats?orgId=` | Service health stats + recent incidents |
-| GET | `/incidents?orgId=` | List incidents (paginated) |
-| GET | `/incidents/:id` | Single incident detail |
-| PATCH | `/incidents/:id` | Update status (resolved / false_positive) |
-| GET | `/health` | Health check |
-
-### Commit Reviews
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/commit-reviews` | List reviews (filter by `?severity=`) |
-| GET | `/api/commit-reviews/:sha` | Single commit review |
-| POST | `/api/commit-reviews/poll` | Manually trigger a GitHub scan |
-| POST | `/api/commit-reviews/:sha/re-review` | Force re-review a commit |
-| GET | `/api/commit-stats` | Aggregate review severity counts |
-
----
-
-## Environment Variables
-
-### Backend `.env`
-
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `ANTHROPIC_API_KEY` | LLM* | Claude API key (console.anthropic.com) |
-| `OPENAI_API_KEY` | LLM* | OpenAI API key — also used for RAG embeddings |
-| `LLM_PROVIDER` | No | `openai` (default) or `anthropic` |
-| `GITHUB_TOKEN` | No | GitHub PAT (repo read scope) — enables commit review |
-| `GITHUB_REPO_OWNER` | No | GitHub username/org |
-| `GITHUB_REPO_NAME` | No | Repository name |
-| `GITHUB_REVIEW_BRANCH` | No | Branch to poll (default: `main`) |
-| `DATABASE_URL` | Yes | PostgreSQL connection string |
-| `REDIS_URL` | Yes | Redis connection string |
-| `JWT_SECRET` | Yes | Secret for signing JWTs (use a strong random value in prod) |
-| `SUPER_ADMIN_SECRET` | No | Secret to grant `isSuperAdmin` on registration |
-| `SLACK_WEBHOOK_URL` | No | Slack incoming webhook URL |
-| `DETECTION_INTERVAL_SECONDS` | No | Default: `30` |
-| `ANOMALY_THRESHOLD` | No | Z-score threshold, default: `3.0` |
-| `PORT` | No | Default: `3000` |
-| `FRONTEND_URL` | No | CORS origin, default: `http://localhost:5173` |
-| `STREAM_BATCH_SIZE` | No | Redis stream consumer batch size, default: `500` |
-
-> *At least one of `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is required. `OPENAI_API_KEY` is also required for the JIT RAG embedding engine regardless of chosen LLM provider.
-
----
-
-## AI Engine Details
-
-| Component | Description |
-|-----------|-------------|
-| **Anomaly Detector** | Z-score over rolling 30s windows vs 12-period baseline. Fast-track override at ≥50% error rate. |
-| **JIT RAG Engine** | When >3 commits exist, embeds all via `text-embedding-3-small` and filters down to top-3 most semantically relevant to the incident error logs. Prevents LLM context overflow. |
-| **LLM Analysis** | `claude-sonnet-4-20250514` or `gpt-4o`. Strict JSON schema response with ranked root causes + evidence quoting exact diff lines. |
-| **Commit Reviewer** | Polls configured branch every 10 minutes, reviews each new commit for security issues, performance problems, suspicious patterns, and code quality. Supports `critical / warning / info / clean` severity. |
-| **MongoDB Profiler** | Optional background monitor for MongoDB connection metrics and slow operations, streaming them into the log pipeline. |
-
----
-
-## What's planned (Phase 2+)
-
-- Kafka for high-throughput ingestion
-- ClickHouse for time-series at scale
-- Seasonal baselines (per hour-of-day, day-of-week)
-- pgvector for cross-incident similarity search
-- Automated remediation (rollback triggering)
-- Prometheus exporter integration
+Pushes to `main` run [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml): build the images, push them to **ECR**, then roll out on **EC2** with `docker-compose.prod.yml`. That brings up the API, nginx-served frontend and OTel collector, backed by **RDS** Postgres. `scripts/preflight.sh` validates config before each deploy.
