@@ -22,6 +22,27 @@ ObsAI ingests OpenTelemetry traces, metrics and logs, detects anomalies against 
 
 On-call engineers lose most of an incident to *gathering context*: what deployed, what else is spiking, has this happened before? ObsAI does that gathering automatically, **before** the LLM is involved. The model only reasons over evidence it has been handed, and it has to cite that evidence for every cause it proposes.
 
+## See it in action
+
+To test it, I broke my [realtime-chat-app](https://github.com/sahil00yada/realtime-chat-app) on purpose by commenting out the user lookup in the login controller, then let ObsAI find the problem.
+
+**The incident.** The error rate jumped to 100% (z = 99.9). ObsAI opened an incident, traced it to the exact commit and line, and suggested the fix:
+
+<p align="center"><img src="docs/screenshots/incident-card.png" width="90%" alt="Incident with ranked root cause and fix"/></p>
+
+**The diagnosis.** It gives a summary, causes ranked by confidence with the evidence for each, the correlated signals, and the files most likely involved:
+
+<p align="center"><img src="docs/screenshots/incident-detail.png" width="90%" alt="Incident detail with AI summary, ranked causes and fix recommendation"/></p>
+
+**Caught at commit time.** Separately, the commit reviewer flagged the change before it could cause trouble, here an authentication bypass:
+
+<p align="center"><img src="docs/screenshots/commit-review-auth-bypass.png" width="90%" alt="Commit review flagging an authentication bypass"/></p>
+
+<details>
+<summary>Full commit review of an initial project push</summary>
+<p align="center"><img src="docs/screenshots/commit-review-full.png" width="90%" alt="Commit review with security, performance and code-quality findings"/></p>
+</details>
+
 ## How it works
 
 ```mermaid
