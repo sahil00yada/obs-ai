@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#00ff9c"/>
+    </marker>
+    <style>
+      .box{fill:#161b22;stroke:#30363d;stroke-width:1.5;rx:10}
+      .hot{fill:#0f2a21;stroke:#00ff9c;stroke-width:1.8}
+      .t{fill:#e6edf3;font-size:14px;font-weight:700;text-anchor:middle}
+      .s{fill:#8b949e;font-size:11.5px;text-anchor:middle}
+      .l{fill:#00ff9c;font-size:11px;text-anchor:middle}
+      .e{stroke:#00ff9c;stroke-width:1.6;fill:none;marker-end:url(#a)}
+    </style>
+  </defs>
+  <rect width="960" height="400" rx="14" fill="#0d1117"/>
+
+  <!-- Row 1: ingest path -->
+  <rect class="box" x="20"  y="30" width="160" height="62" rx="10"/>
+  <text class="t" x="100" y="57">Your services</text><text class="s" x="100" y="76">OTel SDK</text>
+  <rect class="box" x="210" y="30" width="160" height="62" rx="10"/>
+  <text class="t" x="290" y="57">OTel Collector</text><text class="s" x="290" y="76">OTLP gRPC / HTTP</text>
+  <rect class="box" x="400" y="30" width="160" height="62" rx="10"/>
+  <text class="t" x="480" y="57">FastAPI</text><text class="s" x="480" y="76">/ingest · org token</text>
+  <rect class="box" x="590" y="30" width="160" height="62" rx="10"/>
+  <text class="t" x="670" y="57">Redis</text><text class="s" x="670" y="76">streams · baselines</text>
+  <rect class="box hot" x="780" y="30" width="160" height="62" rx="10"/>
+  <text class="t" x="860" y="57">Detector</text><text class="s" x="860" y="76">z-score every 30s</text>
+
+  <path class="e" d="M180 61 H208"/><text class="l" x="195" y="52">OTLP</text>
+  <path class="e" d="M370 61 H398"/>
+  <path class="e" d="M560 61 H588"/>
+  <path class="e" d="M750 61 H778"/>
+
+  <!-- Row 2: diagnosis path (right to left) -->
+  <rect class="box hot" x="780" y="170" width="160" height="62" rx="10"/>
+  <text class="t" x="860" y="197">Correlator</text><text class="s" x="860" y="216">JIT-RAG context</text>
+  <rect class="box hot" x="590" y="170" width="160" height="62" rx="10"/>
+  <text class="t" x="670" y="197">LLM</text><text class="s" x="670" y="216">Claude / GPT-4o</text>
+  <rect class="box" x="400" y="170" width="160" height="62" rx="10"/>
+  <text class="t" x="480" y="197">Incident + RCA</text><text class="s" x="480" y="216">ranked · cited causes</text>
+  <rect class="box" x="210" y="150" width="160" height="44" rx="10"/>
+  <text class="t" x="290" y="177">React dashboard</text>
+  <rect class="box" x="210" y="208" width="160" height="44" rx="10"/>
+  <text class="t" x="290" y="235">Slack</text>
+
+  <path class="e" d="M860 92 V168"/><text class="l" x="898" y="135">anomaly</text>
+  <path class="e" d="M780 201 H752"/>
+  <path class="e" d="M590 201 H562"/>
+  <path class="e" d="M400 192 L372 176"/>
+  <path class="e" d="M400 210 L372 226"/>
+
+  <!-- Row 3: evidence sources -->
+  <rect class="box" x="590" y="310" width="160" height="62" rx="10"/>
+  <text class="t" x="670" y="337">Postgres</text><text class="s" x="670" y="356">pgvector similarity</text>
+  <rect class="box" x="780" y="310" width="160" height="62" rx="10"/>
+  <text class="t" x="860" y="337">GitHub</text><text class="s" x="860" y="356">commits · diffs</text>
+
+  <path class="e" d="M700 310 L820 234"/><text class="l" x="700" y="282">similar incidents</text>
+  <path class="e" d="M860 310 V234"/><text class="l" x="900" y="276">suspects</text>
+</svg>

@@ -45,20 +45,7 @@ To test it, I broke my [realtime-chat-app](https://github.com/sahil00yada/realti
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A[Your services<br/>OTel SDK] -->|OTLP| B[OTel Collector]
-    B -->|/ingest| C[FastAPI]
-    C --> D[(Postgres<br/>+ pgvector)]
-    C --> E[(Redis<br/>streams · cache)]
-    E --> F[Detector<br/>z-score every 30s]
-    F -->|anomaly| G[Correlator<br/>JIT-RAG context]
-    G --> H[LLM<br/>Claude / GPT-4o]
-    H --> I[Incident + RCA]
-    I --> J[React dashboard]
-    I --> K[Slack]
-    L[GitHub] -->|commits · diffs| G
-```
+<p align="center"><img src="docs/architecture.svg" width="100%" alt="ObsAI architecture"/></p>
 
 1. **Ingest.** An OpenTelemetry Collector forwards OTLP/JSON traces, metrics and logs to `/ingest`, authenticated with an org token. Events are buffered through Redis streams and rolled into metric windows.
 2. **Detect.** Every 30 s the detector buckets recent windows and computes **z-scores** against seasonal baselines (cached in Redis, with the database as fallback). A threshold breach sustained over consecutive windows becomes an anomaly, and a service that goes silent opens a **NoData** incident.
